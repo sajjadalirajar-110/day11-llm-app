@@ -127,3 +127,33 @@ def test_timeout_is_mapped_to_clear_error(configured_environment):
 
         with pytest.raises(LLMTimeoutError, match="timed out"):
             client.complete("system", "user")
+
+
+def test_multi_message_request_passes_history_and_output_limit(
+    configured_environment,
+):
+    with patch("src.llm_client.OpenAI") as openai_class:
+        openai_class.return_value.chat.completions.create.return_value = completion(
+            "response"
+        )
+        client = LLMClient()
+
+        result = client.complete_messages(
+            [
+                {"role": "system", "content": "system"},
+                {"role": "user", "content": "earlier"},
+                {"role": "assistant", "content": "reply"},
+                {"role": "user", "content": "latest"},
+            ],
+            max_tokens=123,
+        )
+
+    assert result.content == "response"
+    request = openai_class.return_value.chat.completions.create.call_args.kwargs
+    assert request["messages"] == [
+        {"role": "system", "content": "system"},
+        {"role": "user", "content": "earlier"},
+        {"role": "assistant", "content": "reply"},
+        {"role": "user", "content": "latest"},
+    ]
+    assert request["max_tokens"] == 123

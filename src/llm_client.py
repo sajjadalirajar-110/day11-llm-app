@@ -8,7 +8,9 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 from openai import (
+    APIConnectionError,
     APIError,
+    APIStatusError,
     APITimeoutError,
     OpenAI,
 )
@@ -40,6 +42,10 @@ class LLMTimeoutError(LLMError):
 
 class LLMAPIError(LLMError):
     """Raised for other provider API failures."""
+
+
+class LLMTransientError(LLMError):
+    """Raised for provider connection and server-side failures that may recover."""
 
 
 class LLMConfigurationError(LLMError):
@@ -110,6 +116,25 @@ class LLMClient:
         if response_format is not None:
             request["response_format"] = response_format
 
+        return self._send(request)
+
+    def complete_messages(
+        self,
+        messages: list[dict[str, str]],
+        max_tokens: int,
+        temperature: float = 0.2,
+    ) -> LLMResult:
+        """Send a multi-message chat-completions request."""
+        return self._send(
+            {
+                "model": self._model,
+                "messages": [message.copy() for message in messages],
+                "temperature": temperature,
+                "max_tokens": max_tokens,
+            }
+        )
+
+    def _send(self, request: dict) -> LLMResult:
         try:
             response = self._client.chat.completions.create(**request)
         except OpenAIAuthenticationError as exc:
@@ -124,6 +149,16 @@ class LLMClient:
             raise LLMTimeoutError(
                 "The provider request timed out. Try again."
             ) from exc
+        except APIConnectionError as exc:
+            raise LLMTransientError(
+                "Could not connect to the provider. Try again."
+            ) from exc
+        except APIStatusError as exc:
+            if exc.status_code >= 500:
+                raise LLMTransientError(
+                    "The provider is temporarily unavailable. Try again."
+                ) from exc
+            raise LLMAPIError("The provider returned an API error.") from exc
         except APIError as exc:
             raise LLMAPIError("The provider returned an API error.") from exc
 

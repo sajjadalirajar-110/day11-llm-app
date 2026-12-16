@@ -1,7 +1,7 @@
 # Day 11 LLM CLI
 
-A small command-line app that uses one OpenAI-compatible chat-completions
-interface to turn task text into a validated summary.
+A small command-line app that uses an OpenAI-compatible chat-completions
+interface for validated task summaries and interactive multi-turn chat.
 
 ## Setup
 
@@ -17,7 +17,9 @@ python -m pip install -r requirements.txt
 Copy `.env.example` to `.env` and set `LLM_API_KEY` to your provider key.
 `.env` is ignored by Git; do not commit or share it. The model defaults to
 `gpt-4o-mini`. Optionally set `LLM_MODEL`, `LLM_BASE_URL` for an
-OpenAI-compatible provider, and `LLM_TIMEOUT_SECONDS` (default `30`).
+OpenAI-compatible provider, and `LLM_TIMEOUT_SECONDS` (default `30`). The
+`.env.example` file lists chat limits and optional pricing rates; never put API
+keys in logs or source control.
 
 ## Run with a provider
 
@@ -26,12 +28,42 @@ With a valid API key in `.env`, run:
 ```powershell
 python main.py
 python main.py "Create a service that imports customer records from CSV."
+python main.py extract "Create a service that imports customer records from CSV."
+python main.py chat
 ```
 
 The CLI prints a validated summary, the model name, and token counts. Requests
 can incur provider charges; review your provider's pricing and monitor token
 usage before sending large inputs. The app logs token counts only and never
 logs the API key.
+
+In chat mode, enter `/exit` (or `/quit`) to finish and `/reset` to clear the
+conversation context without resetting cumulative usage. Each successful reply
+prints its token usage and the estimated cost so far; a final session total is
+also printed on exit.
+
+## Chat history, guardrails, and cost
+
+The provider API is stateless: each request includes all conversation messages
+needed for that turn. `ChatSession` stores the system, user, and assistant
+messages locally and resends them in order. When history exceeds
+`CHAT_MAX_HISTORY_MESSAGES` (default `12`), it retains the system message and
+only the most recent configured number of non-system messages. A reset removes
+the user/assistant context while keeping the session's cumulative usage totals.
+
+Chat input must be non-empty and is limited to `CHAT_MAX_INPUT_CHARS` (default
+`4000`). The response budget is limited by `CHAT_MAX_OUTPUT_TOKENS` (default
+`256`). Rate-limit and transient provider failures are retried up to
+`CHAT_MAX_RETRIES` (default `2`) with a short, configurable backoff
+(`CHAT_RETRY_BACKOFF_SECONDS`, default `0.1`). These limits bound context and
+generated output to help control latency and potential spend; they do not
+guarantee a particular provider bill.
+
+Set `LLM_INPUT_COST_PER_1K` and `LLM_OUTPUT_COST_PER_1K` to your provider's
+currency cost per 1,000 prompt and completion tokens. Both default to `0.0`,
+so cost estimates remain zero until rates are configured. Estimates use
+reported token usage and are informational; pricing, cached tokens, and other
+provider billing rules may differ.
 
 ## Request and response lifecycle
 
