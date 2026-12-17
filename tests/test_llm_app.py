@@ -14,14 +14,33 @@ from src.llm_client import (
     MissingAPIKeyError,
     TokenUsage,
 )
-from src.schemas import TaskSummary
-from src.service import StructuredOutputError, TaskSummaryService
+from src.schemas import StudyPlan, TaskSummary
+from src.service import (
+    StructuredOutputError,
+    StudyPlanService,
+    TaskSummaryService,
+)
 
 VALID_SUMMARY = {
     "title": "Create a notes CLI",
     "summary": "Build a local command-line app for managing notes.",
     "key_points": ["Create notes", "List and search notes", "Store JSON locally"],
     "difficulty": "medium",
+}
+
+VALID_STUDY_PLAN = {
+    "topic": "Python",
+    "goal": "Build a small web application",
+    "level": "beginner",
+    "weeks": 4,
+    "sessions": [
+        {
+            "title": "Python basics",
+            "focus": "Syntax, functions, and data structures",
+            "duration_minutes": 60,
+            "priority": "must",
+        }
+    ],
 }
 
 
@@ -69,6 +88,21 @@ def test_successful_extraction_and_token_usage_logging(
     assert request["response_format"] == {"type": "json_object"}
 
 
+def test_successful_study_plan_extraction(configured_environment):
+    with patch("src.llm_client.OpenAI") as openai_class:
+        openai_class.return_value.chat.completions.create.return_value = completion(
+            json.dumps(VALID_STUDY_PLAN)
+        )
+
+        result = StudyPlanService().create_plan(
+            "Teach me Python for a small web app."
+        )
+
+    assert result.plan == StudyPlan(**VALID_STUDY_PLAN)
+    assert result.model == "test-model"
+    assert result.usage == TokenUsage(12, 8, 20)
+
+
 def test_invalid_json_is_repaired_once(configured_environment):
     with patch("src.llm_client.OpenAI") as openai_class:
         openai_class.return_value.chat.completions.create.side_effect = [
@@ -83,6 +117,7 @@ def test_invalid_json_is_repaired_once(configured_environment):
     calls = openai_class.return_value.chat.completions.create.call_args_list
     assert len(calls) == 2
     assert "previous response" in calls[1].kwargs["messages"][1]["content"]
+    assert "Invalid JSON at line 1" in calls[1].kwargs["messages"][1]["content"]
 
 
 def test_invalid_output_after_repair_raises_validation_error(configured_environment):

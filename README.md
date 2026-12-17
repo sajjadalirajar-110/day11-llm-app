@@ -65,17 +65,26 @@ so cost estimates remain zero until rates are configured. Estimates use
 reported token usage and are informational; pricing, cached tokens, and other
 provider billing rules may differ.
 
-## Request and response lifecycle
+## Layered structured-generation architecture
 
-`main.py` takes the supplied text (or its built-in example) and passes it to
-`TaskSummaryService`. The service creates the prompts, requests JSON mode, and
-validates the response against the `TaskSummary` Pydantic model. If parsing or
-schema validation fails, it makes one repair request and then raises a clear
-error if the response still fails validation. `LLMClient` loads environment
-configuration, creates the official OpenAI SDK client, maps authentication,
-rate-limit, timeout, and API failures into safe application errors, and returns
-the response text plus model and usage. Secrets stay in environment
-configuration and are not included in logs.
+The application separates responsibilities across four layers:
+
+1. `src/prompts.py` owns versioned system instructions, schema descriptions, and
+   untrusted-data prompt builders.
+2. `src/llm_client.py` is a thin transport layer that loads provider
+   configuration, sends chat-completions requests, and returns response content,
+   model, and token usage.
+3. `src/service.py` orchestrates prompt construction, JSON parsing, Pydantic
+   validation, usage aggregation, and one repair retry.
+4. `main.py` provides the CLI and prints validated results plus usage.
+
+The same `StructuredOutputService` supports both task summaries and study
+plans. It parses each response, validates it against the selected Pydantic
+schema, and sends a single repair request when JSON parsing or schema validation
+fails. Repair prompts include field-specific validation feedback without
+echoing raw model input. A second failure raises `StructuredOutputError` with a
+clear message. `LLMClient` maps provider failures into safe application errors,
+and logs contain token counts only, never API keys.
 
 ## Offline tests
 
