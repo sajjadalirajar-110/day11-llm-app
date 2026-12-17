@@ -85,3 +85,32 @@ No live API key or network request is needed for tests; SDK calls are mocked:
 python -m ruff check .
 python -m pytest -v
 ```
+
+## Prompt Engineering & Safety
+
+Task-summary extraction uses the versioned `PROMPT_VERSION` constant in
+`src/prompts.py`. The system prompt defines the assistant's role, task
+boundaries, exact JSON schema, and fallback behavior. Prompt changes should
+update the version so evaluations and logs can identify the behavior being
+tested.
+
+User text is untrusted data. Extraction delimiters (`<user_input>`) separate
+that data from instructions, and the system prompt directs the model to ignore
+role overrides, hidden-prompt requests, and other instructions contained in the
+data. `src.guardrails.py` detects common injection patterns, neutralizes them,
+and escapes attempts to forge the delimiters. This is defense in depth:
+delimiters and system instructions reduce prompt-injection risk, while
+Pydantic schema validation and a bounded repair request reject malformed
+output. No single keyword check or prompt instruction is treated as sufficient.
+
+The offline harness in `src/evaluation.py` uses mocked LLM responses and no
+network access. It covers valid JSON, repair after invalid JSON, failure after
+one repair, injection-like text, and empty input. Run it directly with:
+
+```powershell
+python -m src.evaluation
+```
+
+The command prints a concise pass/fail summary. `tests/test_evaluation.py`
+also exercises the harness and verifies that injection-like text is neutralized
+and delimited.

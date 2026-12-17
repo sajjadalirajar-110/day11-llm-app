@@ -5,15 +5,25 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
+from typing import Protocol
 
 from pydantic import ValidationError
 
-from src.llm_client import LLMClient, TokenUsage
-from src.prompts import SYSTEM_PROMPT, build_user_prompt
+from src.llm_client import LLMClient, LLMResult, TokenUsage
+from src.prompts import PROMPT_VERSION, SYSTEM_PROMPT, build_user_prompt
 from src.schemas import TaskSummary
 
 logger = logging.getLogger(__name__)
 RESPONSE_FORMAT = {"type": "json_object"}
+
+
+class LLMCompletionClient(Protocol):
+    def complete(
+        self,
+        system_message: str,
+        user_message: str,
+        response_format: dict[str, str] | None = None,
+    ) -> LLMResult: ...
 
 
 class StructuredOutputError(Exception):
@@ -28,7 +38,7 @@ class TaskSummaryResult:
 
 
 class TaskSummaryService:
-    def __init__(self, client: LLMClient | None = None) -> None:
+    def __init__(self, client: LLMCompletionClient | None = None) -> None:
         self._client = client or LLMClient()
 
     def summarize(self, text: str) -> TaskSummaryResult:
@@ -80,7 +90,9 @@ class TaskSummaryService:
             )
 
         logger.info(
-            "LLM usage: prompt_tokens=%d completion_tokens=%d total_tokens=%d",
+            "LLM usage: prompt_version=%s prompt_tokens=%d "
+            "completion_tokens=%d total_tokens=%d",
+            PROMPT_VERSION,
             result.usage.prompt_tokens,
             result.usage.completion_tokens,
             result.usage.total_tokens,
