@@ -65,37 +65,82 @@ so cost estimates remain zero until rates are configured. Estimates use
 reported token usage and are informational; pricing, cached tokens, and other
 provider billing rules may differ.
 
-## Layered structured-generation architecture
-
-The application separates responsibilities across four layers:
-
-1. `src/prompts.py` owns versioned system instructions, schema descriptions, and
-   untrusted-data prompt builders.
-2. `src/llm_client.py` is a thin transport layer that loads provider
-   configuration, sends chat-completions requests, and returns response content,
-   model, and token usage.
-3. `src/service.py` orchestrates prompt construction, JSON parsing, Pydantic
-   validation, usage aggregation, and one repair retry.
-4. `main.py` provides the CLI and prints validated results plus usage.
-
-The same `StructuredOutputService` supports both task summaries and study
-plans. It parses each response, validates it against the selected Pydantic
-schema, and sends a single repair request when JSON parsing or schema validation
-fails. Repair prompts include field-specific validation feedback without
-echoing raw model input. A second failure raises `StructuredOutputError` with a
-clear message. `LLMClient` maps provider failures into safe application errors,
-and logs contain token counts only, never API keys.
-
 ## Offline tests
 
-No live API key or network request is needed for tests; SDK calls are mocked:
+No live API key or network request is needed for tests; SDK calls are mocked.
+The test suite intentionally uses fake keys and mocked provider responses:
 
 ```powershell
 python -m ruff check .
 python -m pytest -v
 ```
 
-## Prompt Engineering & Safety
+## Offline reviewer demo
+
+The extraction evaluator uses configured mock responses and does not require a
+provider key:
+
+```powershell
+python -m src.evaluation
+```
+
+For a reviewer-facing extraction input, use:
+
+```text
+Build a command-line note-taking tool that lets users create, list, and search
+notes stored locally as JSON.
+```
+
+The evaluator returns a schema-valid task summary, including a title, summary,
+key points, and difficulty. The test suite also demonstrates multi-turn chat
+with two sample inputs:
+
+```text
+You: first question
+Assistant: first
+You: second question
+Assistant: second
+```
+
+Run `python -m pytest -v tests/test_chat.py` to verify that chat history is sent
+in order, bounded, retried, and tracked without a live provider.
+
+## Architecture & Safety
+
+The application uses a layered flow:
+
+1. `src/prompts.py` defines versioned instructions and builds delimited
+   untrusted-data prompts.
+2. `src/llm_client.py` handles provider configuration, requests, errors, and
+   token usage.
+3. `src/service.py` coordinates prompts, JSON parsing, Pydantic validation,
+   usage aggregation, and one repair retry.
+4. `main.py` exposes the CLI and presents validated output.
+
+Structured responses are validated against Pydantic schemas. If parsing or
+validation fails, the service sends one bounded repair request with specific
+feedback; a second failure raises `StructuredOutputError`.
+
+Prompt-injection defense is layered: system instructions define role and task
+boundaries, untrusted input is neutralized and wrapped in `<user_input>`
+delimiters, and schema validation rejects malformed output. These controls
+are complementary rather than a single keyword filter.
+
+Secrets remain in environment variables or a Git-ignored `.env`; logs contain
+token counts only, never API keys. Chat guardrails bound input length, output
+tokens, history size, retries, and retry backoff. Reported token usage supports
+informational cost estimates, while configured provider rates are used only
+when explicitly supplied.
+
+## Limitations & Next Steps
+
+The tests are intentionally offline and mocked, so they verify application
+behavior but cannot reproduce live provider variability, latency, policy
+changes, or billing. Before production, add real evaluation datasets and
+quality thresholds, exercise representative providers, and monitor model,
+prompt, cost, and safety regressions.
+
+## Prompt Engineering & Safety Details
 
 Task-summary extraction uses the versioned `PROMPT_VERSION` constant in
 `src/prompts.py`. The system prompt defines the assistant's role, task
